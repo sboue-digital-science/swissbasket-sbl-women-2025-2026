@@ -1,0 +1,46 @@
+name: SBL Women 2025-26 stats (run by hand)
+
+# The season is over: no schedule. Use "Run workflow" to fetch the data again (e.g. after a correction on basketplan).
+on:
+  workflow_dispatch:
+    inputs:
+      refetch:
+        description: 'Game numbers to download again, comma-separated (e.g. 25-27936). Leave empty normally.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Download new box scores and rebuild tables
+        env:
+          SBL_REFETCH: ${{ github.event.inputs.refetch }}
+        run: node refresh-sbl.mjs
+      - name: Fetch profiles of new players (only when someone who played has none yet)
+        run: |
+          if [ -s missing_profiles.txt ]; then
+            echo "Players without a profile:"; cat missing_profiles.txt
+            node players-sbl.mjs && node refresh-sbl.mjs
+            # still missing: not on the federation's list for the league; the profile ID has to be added by hand (EXTRA_IDS in players-sbl.mjs)
+            if [ -s missing_profiles.txt ]; then while IFS= read -r l; do echo "::warning::No Swiss Basketball profile found for $l. Send the profile link so it can be added by hand."; done < missing_profiles.txt; fi
+          fi
+      - name: Refresh the link-preview picture (preview.png)
+        continue-on-error: true
+        run: |
+          npm install --no-save --silent playwright@1
+          npx playwright install --with-deps chromium
+          node make-preview.mjs
+      - name: Commit changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add games data.json dash.json preview.png *.csv
+          if git diff --cached --quiet; then echo "No new games."; else git commit -m "Update SBL Women 2025-26 box scores" && git pull --rebase && git push; fi   # pull first: a push made during the run must not make it fail
