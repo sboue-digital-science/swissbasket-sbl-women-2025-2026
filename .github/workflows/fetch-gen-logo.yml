@@ -1,0 +1,21 @@
+name: One-off - Genève LPLO logo
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  logo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download the logo (Wikipedia) and save it as a 64 px PNG
+        run: |
+          curl -fsSL -A "Mozilla/5.0 (sboue-digital-science logo fetch)" -o /tmp/gen.jpeg "https://upload.wikimedia.org/wikipedia/en/7/7c/Geneve_LPLO_logo.jpeg"
+          convert /tmp/gen.jpeg -resize 64x64 -strip logos/GEN.png
+          identify logos/GEN.png
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add logos/GEN.png
+          git commit -m "Genève LPLO logo (2025-26)" && git pull --rebase && git push
