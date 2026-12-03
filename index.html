@@ -505,7 +505,7 @@ function derive(){
 }
 function init(){
   const played=D.filter(p=>p.gp>0),nc=new Set(played.flatMap(p=>p.c)).size,nt=TEAMS.length;
-  HDEF=`${played.length} players from ${nc} nationalities in ${nt} teams have stepped on court so far`;document.getElementById('title').textContent=HDEF;
+  HDEF=`${played.length} players from ${nc} nationalities in ${nt} teams have taken part in the SB League Women 2025-26 season`;document.getElementById('title').textContent=HDEF;
   document.getElementById('upd').textContent='last updated '+ASOF;document.getElementById('asof2').textContent=ASOF;
   const sel=document.getElementById('fTeam'),lc=document.getElementById('fLc'),ct=document.getElementById('fCit');
   const cname=k=>CN[k]||k;
@@ -610,11 +610,13 @@ function initShare(){
 const DEM={ANG:'Angolan',CUB:'Cuban',RUS:'Russian',TAN:'Tanzanian',ALB:'Albanian',ALG:'Algerian',ARG:'Argentine',AUS:'Australian',AUT:'Austrian',AZE:'Azerbaijani',BEL:'Belgian',BEN:'Beninese',BIH:'Bosnian',BLR:'Belarusian',BRA:'Brazilian',BUL:'Bulgarian',CAN:'Canadian',CGO:'Congolese',CIV:'Ivorian',CMR:'Cameroonian',COD:'Congolese (DR Congo)',CRO:'Croatian',CYP:'Cypriot',CZE:'Czech',DEN:'Danish',DOM:'Dominican',EGY:'Egyptian',ENG:'English',ESP:'Spanish',EST:'Estonian',FIN:'Finnish',FRA:'French',GBR:'British',GBS:'Bissau-Guinean',GER:'German',GHA:'Ghanaian',GRE:'Greek',GUI:'Guinean',HUN:'Hungarian',IRL:'Irish',ISR:'Israeli',ITA:'Italian',JPN:'Japanese',KOS:'Kosovar',LAT:'Latvian',LTU:'Lithuanian',LUX:'Luxembourgish',MAR:'Moroccan',MEX:'Mexican',MLI:'Malian',MNE:'Montenegrin',NED:'Dutch',NGR:'Nigerian',NZL:'New Zealand',POL:'Polish',POR:'Portuguese',ROU:'Romanian',SEN:'Senegalese',SLO:'Slovenian',SRB:'Serbian',SSD:'South Sudanese',SUD:'Sudanese',SUI:'Swiss',SVK:'Slovak',SWE:'Swedish',TUR:'Turkish',UKR:'Ukrainian',USA:'American',VEN:'Venezuelan'};
 let HDEF='';
 function headline(){
-  const ev='SB League Women 2025-26',pl=S.cit||S.pos!=='A'||S.age,stgA={1:'qualifier-only ',2:PO?'main-stage-only ':'main-stage ',3:'play-off '}[S.stg]||'';
+  const ev='SB League Women 2025-26'+(S.part!=='all'?' '+PNAME[S.part]:''),pl=S.cit||S.pos!=='A'||S.age,stgA={1:'qualifier-only ',2:PO?'main-stage-only ':'main-stage ',3:'play-off '}[S.stg]||'';
   // comparison mode: "BCF Elfic Fribourg vs Baden Basket 54"
   const teams=S.team>=0?TEAMS[S.team]+(vsLine()?' vs '+TEAMS[S.vs]:''):(S.stg||S.lc)?`${stgA}teams${S.lc?' in '+(CN[S.lc]||S.lc):''}`:'';
   let t;
-  if(!pl&&!teams)t=HDEF;
+  // no filter: the whole season's line; season part alone: the same line for that part (from its own data)
+  if(!pl&&!teams&&S.part==='all')t=HDEF;
+  else if(!pl&&!teams){const pd=D.filter(p=>p.gp>0);t=`${pd.length} players from ${new Set(pd.flatMap(p=>p.c)).size} nationalities in ${new Set(pd.map(p=>p.t)).size} teams have taken part in the ${ev}`}
   else if(!pl&&S.team>=0)t=`See how ${teams} ${vsLine()?'are':'is'} doing in ${ev}`;
   else{
     const noun={A:'players',G:'guards',F:'forwards',C:'centers',U:'players'}[S.pos];
