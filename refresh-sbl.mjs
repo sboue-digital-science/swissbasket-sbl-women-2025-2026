@@ -16,6 +16,9 @@ import { readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync } from 
 const SCHEDULE = (process.env.SBL_SCHEDULE ||
   ['10576', '11135'].map(h => `https://basketplan.ch/showLeagueSchedule.do?federationId=12&seasonId=30&cateCode=L1&sex=F&leagueHoldingId=${h}&runde=&matchDays=`).join(',')).split(',');
 const LS = 'https://fibalivestats.dcd.shared.geniussports.com/data/';
+// SBL_PART=pre|po: rebuild dash-pre.json / dash-po.json from the saved games of one season part only
+// (preliminary phase or play-offs), with the same team order as dash.json; no downloads, no CSV files.
+const PART = process.env.SBL_PART || '', isPO = g => /play-?off/i.test(g.phase || '');
 const REFETCH = new Set((process.env.SBL_REFETCH || '').split(',').map(s => s.trim()).filter(Boolean));
 const UA = { 'user-agent': 'Mozilla/5.0 (weekly stats refresh; sboue-digital-science)' };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -83,12 +86,16 @@ function compact(g, d) {
 
 // ---------- main ----------
 const sched = [];
-for (const u of SCHEDULE) sched.push(...parseSchedule(await get(u)));
+if (PART) {   // season part: the schedule as saved in dash.json by the full run (no network needed)
+  const B = JSON.parse(readFileSync('dash.json', 'utf8'));
+  for (const f of B.fixtures) sched.push({ no: '', date: f.date, day: f.day, phase: f.po ? 'Playoffs' : 'Preliminary phase', home: B.teams[f.h], away: B.teams[f.a],
+    hs: f.hs, as: f.as, status: f.hs != null ? 'played' : 'other', ls: f.ls, yt: f.yt });
+} else for (const u of SCHEDULE) sched.push(...parseSchedule(await get(u)));
 if (!sched.length) throw new Error('No games found on the schedule page — its layout may have changed.');
 console.log(`Schedule: ${sched.length} games, ${sched.filter(g => g.status === 'played').length} played, ${sched.filter(g => g.ls).length} with LiveStats link`);
 
 let added = 0, failed = [];
-for (const g of sched) {
+for (const g of PART ? [] : sched) {
   if (g.status !== 'played' || !g.ls) continue;
   const f = `games/${g.no}.json`;
   // games saved before shots were kept are downloaded once more
@@ -108,6 +115,7 @@ if (missing.length) console.log(`Played but no LiveStats link yet: ${missing.joi
 
 // ---------- rebuild season tables from all saved games ----------
 const saved = readdirSync('games').filter(f => f.endsWith('.json')).map(f => JSON.parse(readFileSync('games/' + f, 'utf8')))
+  .filter(g => !PART || (PART === 'po') === isPO(g))
   .sort((a, b) => a.date.localeCompare(b.date) || a.no.localeCompare(b.no));
 const secs = m => { if (!m) return 0; const [a, b] = String(m).split(':').map(Number); return (a || 0) * 60 + (b || 0); };
 const norm = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -188,11 +196,13 @@ const gamesOut = sched.map(g => ({ no: g.no, date: g.date, phase: g.phase, day: 
 const csv = rows => { if (!rows.length) return ''; const h = Object.keys(rows[0]);
   const q = v => v == null ? '' : /[",\n;]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
   return '\ufeff' + [h.join(','), ...rows.map(r => h.map(k => q(r[k])).join(','))].join('\n') + '\n'; };
+if (!PART) {
 writeFileSync('games.csv', csv(gamesOut));
 writeFileSync('teams.csv', csv(teams));
 writeFileSync('players.csv', csv(players));
 writeFileSync('player_games.csv', csv(logs));
 writeFileSync('data.json', JSON.stringify({ asof: new Date().toISOString().slice(0, 10), schedule: SCHEDULE, games: gamesOut, teams, players }, null, 0));
+}
 console.log(`Saved games: ${saved.length} (${added} new this run${failed.length ? `, ${failed.length} failed: ${failed.join(', ')}` : ''}). Teams: ${teams.length}, players: ${players.length}.`);
 
 // ---------- dashboard data (dash.json): box score totals + player profiles (players_info.csv) ----------
@@ -230,7 +240,8 @@ function readCsv(f) {
     return prof.find(r => norm(r.team) === norm(team) && ok(r)) || prof.find(ok);
   };
   const code = (c, iso2) => ISO2_FIBA[iso2] || CODE_FIX[c] || c;
-  const TEAMS = teams.map(t => t.team).sort((a, b) => a.localeCompare(b)), ti = new Map(TEAMS.map((t, i) => [norm(t), i]));
+  const BASE = PART ? JSON.parse(readFileSync('dash.json', 'utf8')) : null;   // part files keep the whole season's team order and codes
+  const TEAMS = BASE ? BASE.teams : teams.map(t => t.team).sort((a, b) => a.localeCompare(b)), ti = new Map(TEAMS.map((t, i) => [norm(t), i]));
   const year = 2025;   // age = 2025 minus year of birth (season 2025-26)
   const posOf = (r, boxPos) => { const n = r && +String(r.positions || '').split(',')[0];
     if (n) return n <= 2 ? 'G' : n <= 4 ? 'F' : 'C';
@@ -247,7 +258,7 @@ function readCsv(f) {
   });
   const dg = sched.filter(g => g.status === 'played').map(g => ({ date: g.date.slice(0, 10), day: g.day, phase: g.phase, h: ti.get(norm(g.home)), a: ti.get(norm(g.away)), hs: g.hs, as: g.as }))
     .filter(g => g.h != null && g.a != null);
-  writeFileSync('dash.json', JSON.stringify({ asof: new Date().toISOString().slice(0, 10), teams: TEAMS, tc: TEAMS.map(() => 'SUI'),
+  writeFileSync(PART ? `dash-${PART}.json` : 'dash.json', JSON.stringify({ asof: new Date().toISOString().slice(0, 10), teams: TEAMS, tc: TEAMS.map(() => 'SUI'),
     cn: CN, city: TEAMS.map(t => TEAM_CITY[t] || null),
     // official team totals (rebounds include team rebounds)
     ts: TEAMS.map(n => { const t = teams.find(x => norm(x.team) === norm(n)); if (!t) return null;
@@ -258,7 +269,7 @@ function readCsv(f) {
         bench: t.bench, fast: t.fast, paint: t.paint, second: t.second, fromTo: t.fromTo, lead: r1(TG.filter(x => norm(x.team) === norm(n)).reduce((s, x) => s + x.lead, 0)), bminp: min ? Math.round(1000 * bmin / min) / 10 : 0, rot: Object.values(pm).filter(m => m / t.gp >= 10).length }; }), stage: TEAMS.map(() => 2), po: false, players: dp, games: dg,
     total: sched.length,
     // short team codes (from LiveStats) and the full schedule, for the results grid
-    tcode: TEAMS.map(n => (((teams.find(x => norm(x.team) === norm(n)) || {}).code || n.slice(0, 3)) + '').trim().toUpperCase()),
+    tcode: BASE ? BASE.tcode : TEAMS.map(n => (((teams.find(x => norm(x.team) === norm(n)) || {}).code || n.slice(0, 3)) + '').trim().toUpperCase()),
     // each team's stats game by game, oldest first: same definitions as the season figures in ts
     tg: TG.map(x => { const L = logs.filter(r => r.game === x.no && r.team === x.team), min = L.reduce((s, r) => s + r.min, 0);
       return { d: x.date, t: ti.get(norm(x.team)), o: ti.get(norm(x.oppName)), h: x.home ? 1 : 0, pts: x.pts, opp: x.opp, fast: x.fast, ast: x.ast,
@@ -278,8 +289,8 @@ function readCsv(f) {
     fixtures: sched.map(g => ({ date: g.date.slice(0, 10), day: g.day, h: ti.get(norm(g.home)), a: ti.get(norm(g.away)), hs: g.hs, as: g.as, ls: g.ls || null, yt: g.yt || null, ...(/play-?off/i.test(g.phase) ? { po: 1 } : {}) })).filter(g => g.h != null && g.a != null) }));   // ls: LiveStats game id, yt: YouTube video code
   // players who played but have no Swiss Basketball profile yet: the workflow then fetches the profiles and rebuilds
   const missing = dp.filter(p => !p.pid && p.gp > 0).map(p => `${p.n} (${TEAMS[p.t]})`);
-  writeFileSync('missing_profiles.txt', missing.join('\n') + (missing.length ? '\n' : ''));
+  if (!PART) writeFileSync('missing_profiles.txt', missing.join('\n') + (missing.length ? '\n' : ''));
   if (missing.length) console.log(`Players without a profile: ${missing.join(', ')}`);
   const unknown = [...new Set(dp.flatMap(p => p.c))].filter(c => !CN[c]);
-  console.log(`dash.json: ${dp.length} players (${matched} with a profile), ${dg.length} games${unknown.length ? `; country codes without a name: ${unknown.join(', ')}` : ''}.`);
+  console.log(`${PART ? `dash-${PART}.json` : 'dash.json'}: ${dp.length} players (${matched} with a profile), ${dg.length} games${unknown.length ? `; country codes without a name: ${unknown.join(', ')}` : ''}.`);
 }
