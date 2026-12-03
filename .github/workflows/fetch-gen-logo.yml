@@ -11,8 +11,8 @@ jobs:
       - name: Download the logo (Wikipedia) and save it as a 64 px PNG
         run: |
           curl -fsSL -A "Mozilla/5.0 (sboue-digital-science logo fetch)" -o /tmp/gen.jpeg "https://upload.wikimedia.org/wikipedia/en/7/7c/Geneve_LPLO_logo.jpeg"
-          convert /tmp/gen.jpeg -resize 64x64 -strip logos/GEN.png
-          identify logos/GEN.png
+          pip install --quiet pillow
+          python3 -c "from PIL import Image; Image.open('/tmp/gen.jpeg').convert('RGB').resize((64,64), Image.LANCZOS).save('logos/GEN.png', optimize=True); print(Image.open('logos/GEN.png').size)"
       - name: Commit
         run: |
           git config user.name "github-actions[bot]"
